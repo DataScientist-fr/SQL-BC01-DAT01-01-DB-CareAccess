@@ -16,7 +16,6 @@ make psql DB=fintrust
 |---|---|---|
 | [`careaccess`](sql/careaccess/) | 6 patients, 3 praticiens, 7 rendez-vous, 14 événements | 1.1 → 2.3, 3.4, 6.1 → 6.3 |
 | [`fintrust`](sql/fintrust/) | 3 comptes, 4 commerçants, 10 transactions | 2.1, 2.3, 3.1 → 3.3 |
-| [`shopflow`](sql/shopflow/) | 5 catégories, 7 clients, 8 produits, 8 commandes, 15 lignes | 3.1 → 3.4, 4.1 → 5.3 |
 
 Les trois jeux de données du cours sont là.
 
@@ -121,7 +120,6 @@ minuscules, accents après le `z`.
 └── sql/
     ├── careaccess/careaccess.sql
     ├── fintrust/fintrust.sql
-    └── shopflow/shopflow.sql
 ```
 
 Chaque `.sql` est monté dans le conteneur (`./sql:/sql:ro`) et sert **deux fois** : au premier
