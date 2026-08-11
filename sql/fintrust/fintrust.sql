@@ -3,7 +3,7 @@
 --  Portage du schéma SQLite du cours SQL BC01-DAT01-01
 -- ============================================================
 --
---  TROIS CHOIX DE CONCEPTION :
+--  QUATRE CHOIX DE CONCEPTION :
 --
 --  1. amount est en NUMERIC(12,2), pas en double precision.
 --     La plateforme le stocke en REAL, mais les solutions du cours
@@ -21,27 +21,53 @@
 --  3. merchant_id est nullable : NULL = virement interne, sans
 --     commerçant. C'est ce qui donne du sens aux LEFT JOIN du cours.
 --
---  LE POINT PÉDAGOGIQUE DE CETTE BASE : amount est SIGNÉ (négatif =
---  débit). SUM(amount) donne le solde net, pas le volume échangé.
---  Voir la vue v_signed_amounts_demo (leçon 2.1 « Granularité,
---  fan-out & montants signés »).
+--  4. Le titulaire est une ENTITÉ à part : table clients, référencée
+--     par accounts.client_id. Auparavant, accounts portait une colonne
+--     customer_name — ce qui contredisait le MCD FinTrust du chapitre
+--     3.1 (quatre entités, dont CLIENT possède 1,n COMPTE) et créait
+--     une asymétrie inexpliquée avec ShopFlow, qui a bien un customers
+--     séparé. Le MLD du 3.2 et la démonstration de normalisation du
+--     3.3 traduisent désormais ce même modèle.
+--
+--  DEUX POINTS PÉDAGOGIQUES DE CETTE BASE :
+--
+--  · amount est SIGNÉ (négatif = débit). SUM(amount) donne le solde
+--    net, pas le volume échangé. Voir la vue v_signed_amounts_demo
+--    (leçon 2.1 « Granularité, fan-out & montants signés »).
+--
+--  · les cardinalités sont visibles dans les données : Alice Durand
+--    possède DEUX comptes (le 1,n du MCD), et son livret n'a AUCUNE
+--    transaction (le 0,n de « un compte enregistre 0,n transactions »).
+--    Ne pas « nettoyer » ces deux cas : ils sont là exprès.
 -- ============================================================
 
 DROP TABLE IF EXISTS transactions CASCADE;
 DROP TABLE IF EXISTS merchants    CASCADE;
 DROP TABLE IF EXISTS accounts     CASCADE;
+DROP TABLE IF EXISTS clients      CASCADE;
+
+-- ------------------------------------------------------------
+-- Grain : une ligne = un client titulaire (entité)
+-- ------------------------------------------------------------
+CREATE TABLE clients (
+    client_id   SERIAL PRIMARY KEY,
+    client_name TEXT NOT NULL
+);
+
+COMMENT ON TABLE clients IS 'Grain : un client. Table de référence (entité). Un client possède 1,n comptes.';
 
 -- ------------------------------------------------------------
 -- Grain : une ligne = un compte bancaire (entité)
 -- ------------------------------------------------------------
 CREATE TABLE accounts (
-    account_id    SERIAL PRIMARY KEY,
-    customer_name TEXT NOT NULL,
-    account_type  TEXT NOT NULL,   -- courant / épargne
-    opened_at     TEXT NOT NULL    -- 'YYYY-MM-DD' (cf. note en tête)
+    account_id   SERIAL PRIMARY KEY,
+    client_id    INTEGER NOT NULL REFERENCES clients(client_id),  -- 1,1 → NOT NULL
+    account_type TEXT NOT NULL,   -- courant / épargne / livret
+    opened_at    TEXT NOT NULL    -- 'YYYY-MM-DD' (cf. note en tête)
 );
 
-COMMENT ON TABLE accounts IS 'Grain : un compte. Table de référence (entité).';
+COMMENT ON TABLE  accounts           IS 'Grain : un compte. Table de référence (entité).';
+COMMENT ON COLUMN accounts.client_id IS 'FK côté N : un compte appartient à 1,1 client.';
 
 -- ------------------------------------------------------------
 -- Grain : une ligne = un commerçant (entité)
@@ -73,6 +99,7 @@ COMMENT ON COLUMN transactions.amount     IS 'Négatif = débit, positif = créd
 COMMENT ON COLUMN transactions.merchant_id IS 'NULL = virement interne, pas de commerçant.';
 
 -- Index conformes à ce que ferait un vrai système transactionnel
+CREATE INDEX idx_accounts_client       ON accounts(client_id);
 CREATE INDEX idx_transactions_account  ON transactions(account_id);
 CREATE INDEX idx_transactions_merchant ON transactions(merchant_id);
 -- ============================================================
@@ -81,11 +108,20 @@ CREATE INDEX idx_transactions_merchant ON transactions(merchant_id);
 --  (cours SQL BC01-DAT01-01, activités 4467, 4472, 4485)
 -- ============================================================
 
--- accounts (3 lignes)
-INSERT INTO accounts (account_id, customer_name, account_type, opened_at) VALUES
-  (1, 'Alice Durand', 'courant', '2024-11-02'),
-  (2, 'Bruno Lefef',  'courant', '2025-01-15'),
-  (3, 'Chen Wei',     'épargne', '2025-02-20');
+-- clients (3 lignes)
+INSERT INTO clients (client_id, client_name) VALUES
+  (1, 'Alice Durand'),
+  (2, 'Bruno Lefef'),
+  (3, 'Chen Wei');
+
+-- accounts (4 lignes) — Alice en possède deux : c'est le 1,n du MCD.
+-- Son livret n'a aucune transaction : c'est le 0,n de « un compte
+-- enregistre 0,n transactions ». Les deux sont délibérés.
+INSERT INTO accounts (account_id, client_id, account_type, opened_at) VALUES
+  (1, 1, 'courant', '2024-11-02'),
+  (2, 2, 'courant', '2025-01-15'),
+  (3, 3, 'épargne', '2025-02-20'),
+  (4, 1, 'livret',  '2025-04-15');
 
 -- merchants (4 lignes)
 INSERT INTO merchants (merchant_id, merchant_name, category) VALUES
@@ -113,6 +149,7 @@ INSERT INTO transactions (transaction_id, account_id, merchant_id, amount, trans
 -- sinon un INSERT sans id échouerait en doublon de clé primaire.
 DO $$
 BEGIN
+    PERFORM setval('clients_client_id_seq',           (SELECT MAX(client_id)      FROM clients));
     PERFORM setval('accounts_account_id_seq',         (SELECT MAX(account_id)     FROM accounts));
     PERFORM setval('merchants_merchant_id_seq',       (SELECT MAX(merchant_id)    FROM merchants));
     PERFORM setval('transactions_transaction_id_seq', (SELECT MAX(transaction_id) FROM transactions));
@@ -173,17 +210,19 @@ COMMENT ON VIEW v_signed_amounts_demo IS
 -- ------------------------------------------------------------
 DO $$
 DECLARE
-    n_acc INTEGER; n_mer INTEGER; n_tx INTEGER;
+    n_cli INTEGER; n_acc INTEGER; n_mer INTEGER; n_tx INTEGER;
     credits NUMERIC; debits NUMERIC; net NUMERIC;
+    n_multi INTEGER; n_sans_tx INTEGER;
 BEGIN
+    SELECT COUNT(*) INTO n_cli FROM clients;
     SELECT COUNT(*) INTO n_acc FROM accounts;
     SELECT COUNT(*) INTO n_mer FROM merchants;
     SELECT COUNT(*) INTO n_tx  FROM transactions;
 
-    IF (n_acc, n_mer, n_tx) <> (3, 4, 10) THEN
+    IF (n_cli, n_acc, n_mer, n_tx) <> (3, 4, 4, 10) THEN
         RAISE EXCEPTION
-          'Chargement FinTrust incorrect : % comptes / % commerçants / % transactions (attendu 3/4/10)',
-          n_acc, n_mer, n_tx;
+          'Chargement FinTrust incorrect : % clients / % comptes / % commerçants / % transactions (attendu 3/4/4/10)',
+          n_cli, n_acc, n_mer, n_tx;
     END IF;
 
     SELECT SUM(amount) FILTER (WHERE amount > 0),
@@ -198,9 +237,22 @@ BEGIN
           credits, debits, net;
     END IF;
 
+    -- les deux cardinalités que les données doivent illustrer
+    SELECT COUNT(*) INTO n_multi
+      FROM (SELECT client_id FROM accounts GROUP BY client_id HAVING COUNT(*) > 1) m;
+    SELECT COUNT(*) INTO n_sans_tx
+      FROM accounts a WHERE NOT EXISTS (SELECT 1 FROM transactions t WHERE t.account_id = a.account_id);
+
+    IF n_multi < 1 OR n_sans_tx < 1 THEN
+        RAISE EXCEPTION
+          'Cardinalités non illustrées : % client(s) multi-comptes, % compte(s) sans transaction (attendu au moins 1 de chaque)',
+          n_multi, n_sans_tx;
+    END IF;
+
     RAISE NOTICE '';
-    RAISE NOTICE '  FinTrust chargé : % comptes, % commerçants, % transactions', n_acc, n_mer, n_tx;
+    RAISE NOTICE '  FinTrust chargé : % clients, % comptes, % commerçants, % transactions', n_cli, n_acc, n_mer, n_tx;
     RAISE NOTICE '  Statut completed : crédits %, débits %, net %', credits, debits, net;
     RAISE NOTICE '  NULL de référence : merchant_id des virements internes (tx 1, 5, 8, 9)';
+    RAISE NOTICE '  Cardinalités : % client multi-comptes (1,n), % compte sans transaction (0,n)', n_multi, n_sans_tx;
     RAISE NOTICE '';
 END $$;

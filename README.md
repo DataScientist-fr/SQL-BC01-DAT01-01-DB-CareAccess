@@ -15,7 +15,7 @@ make psql DB=fintrust
 | Base | Contenu | Chapitres |
 |---|---|---|
 | [`careaccess`](sql/careaccess/) | 6 patients, 3 praticiens, 7 rendez-vous, 14 événements | 1.1 → 2.3, 3.4, 6.1 → 6.3 |
-| [`fintrust`](sql/fintrust/) | 3 comptes, 4 commerçants, 10 transactions | 2.1, 2.3, 3.1 → 3.3 |
+| [`fintrust`](sql/fintrust/) | 3 clients, 4 comptes, 4 commerçants, 10 transactions | 2.1, 2.3, 3.1 → 3.3 |
 
 Les trois jeux de données du cours sont là.
 
@@ -67,7 +67,7 @@ make reset               # repartir d'un cluster vierge — DÉTRUIT les donnée
 
 ```
   CareAccess chargé : 6 patients, 3 praticiens, 7 rendez-vous, 14 événements
-  FinTrust chargé : 3 comptes, 4 commerçants, 10 transactions
+  FinTrust chargé : 3 clients, 4 comptes, 4 commerçants, 10 transactions
 ```
 
 Si une ligne manque ou si les volumes sont faux, le chargement **échoue bruyamment** plutôt que de
