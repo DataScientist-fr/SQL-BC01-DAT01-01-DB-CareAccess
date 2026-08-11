@@ -5,7 +5,7 @@
 DATABASES := $(notdir $(patsubst %/,%,$(wildcard sql/*/)))
 DB ?= $(DATABASES)
 
-.PHONY: up down load psql ls ui logs reset
+.PHONY: up down load psql ls ui logs drop drop-all create reset
 
 up:        ## Démarrer le serveur (crée et charge les bases au tout premier démarrage)
 	docker compose up -d
@@ -36,6 +36,37 @@ ui:        ## Adminer sur http://localhost:8081 (serveur db)
 
 logs:      ## Logs du serveur
 	docker compose logs db
+
+drop:      ## Supprimer une base et son rôle — make drop DB=fintrust
+	@test "$(origin DB)" = "command line" \
+		|| { echo "  Précisez la base : make drop DB=fintrust  (ou make drop-all)"; exit 1; }
+	@test "$(FORCE)" = "1" || { printf "  Supprimer la base « %s » et son rôle ? [oui/N] " "$(DB)"; \
+		read answer; test "$$answer" = "oui" || { echo "  annulé"; exit 1; }; }
+	@for db in $(DB); do \
+		docker compose exec -T db psql -U admin -d postgres -v ON_ERROR_STOP=1 --quiet \
+			-c "DROP DATABASE IF EXISTS $$db WITH (FORCE);" \
+			-c "DROP ROLE     IF EXISTS $$db;"; \
+		echo "  → base et rôle $$db supprimés"; \
+	done
+	@echo "  (make create DB=… pour la recréer, make ls pour vérifier)"
+
+drop-all:  ## Supprimer TOUTES les bases du cours et leurs rôles
+	@test "$(FORCE)" = "1" || { printf "  Supprimer les %s bases (%s) et leurs rôles ? [oui/N] " \
+		"$(words $(DATABASES))" "$(DATABASES)"; \
+		read answer; test "$$answer" = "oui" || { echo "  annulé"; exit 1; }; }
+	@$(MAKE) --no-print-directory drop DB="$(DATABASES)" FORCE=1
+
+create:    ## Recréer une base supprimée : rôle + base + données — make create DB=fintrust
+	@for db in $(DB); do \
+		docker compose exec -T db psql -U admin -d postgres -v ON_ERROR_STOP=1 --quiet \
+			-c "CREATE ROLE $$db LOGIN PASSWORD '$$db';" \
+			-c "CREATE DATABASE $$db OWNER $$db;" \
+			-c "REVOKE CONNECT ON DATABASE $$db FROM PUBLIC;" \
+			-c "GRANT  CONNECT ON DATABASE $$db TO $$db;"; \
+		docker compose exec -T db psql -U $$db -d $$db \
+			-v ON_ERROR_STOP=1 --quiet < sql/$$db/$$db.sql; \
+		echo "  → base $$db recréée et chargée"; \
+	done
 
 reset:     ## Repartir d'un cluster vierge — DÉTRUIT les données
 	docker compose down -v

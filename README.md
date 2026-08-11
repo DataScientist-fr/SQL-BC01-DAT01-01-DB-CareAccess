@@ -53,15 +53,41 @@ que la base. `make down` arrête aussi Adminer.
 
 ```bash
 make up                  # démarrer
-make load                # (re)charger toutes les bases — idempotent, DROP puis CREATE
+make load                # (re)charger toutes les bases — idempotent, DROP puis CREATE des tables
 make load DB=fintrust    # (re)charger une seule base
 make psql DB=careaccess  # console psql
 make ls                  # bases du serveur et leur propriétaire
 make ui                  # Adminer → http://localhost:8081
 make logs                # logs du serveur
 make down                # arrêter (le volume est conservé)
-make reset               # repartir d'un cluster vierge — DÉTRUIT les données
+make drop DB=fintrust    # supprimer une base ET son rôle — demande confirmation
+make drop-all            # supprimer toutes les bases du cours — demande confirmation
+make create DB=fintrust  # recréer une base supprimée : rôle + base + données
+make reset               # repartir d'un cluster vierge — DÉTRUIT tout, y compris le volume
 ```
+
+### Trois portées de destruction, à ne pas confondre
+
+| Commande | Ce qui disparaît | Ce qui survit |
+|---|---|---|
+| `make load DB=x` | les **tables** de `x` (`DROP … CASCADE` en tête du `.sql`) | la base, le rôle, les autres bases |
+| `make drop DB=x` | la **base** `x` et son **rôle** | les autres bases, le cluster |
+| `make reset` | le **volume** entier | rien |
+
+`make drop` demande une confirmation explicite — il faut taper `oui` — et **exige** que `DB` soit
+précisé : `make drop` seul refuse de tourner plutôt que de supprimer les deux bases. Pour tout
+supprimer, c'est `make drop-all`, avec sa propre confirmation. En script, `FORCE=1` saute la question :
+
+```bash
+make drop DB=fintrust FORCE=1
+```
+
+La suppression utilise `DROP DATABASE … WITH (FORCE)` (PostgreSQL 13+) : les sessions ouvertes —
+typiquement un onglet Adminer resté connecté — sont fermées au lieu de faire échouer la commande.
+
+`make create` reproduit exactement ce que fait `init/10-databases.sh` au premier démarrage : le rôle,
+la base, l'étanchéité (`REVOKE CONNECT … FROM PUBLIC`) et le chargement du `.sql` en tant que
+l'utilisateur de la base. Le cycle `drop` → `create` est donc sans perte.
 
 `make up` affiche la ligne de contrôle de chaque base :
 
@@ -80,8 +106,10 @@ Le nom du dossier sous `sql/` **est** le nom de la base, du rôle et du mot de p
 ```bash
 mkdir sql/nouvelle_base
 $EDITOR sql/nouvelle_base/nouvelle_base.sql   # DROP … CASCADE en tête, pour rester rejouable
-make reset
+make create DB=nouvelle_base
 ```
+
+`make create` suffit : inutile de passer par `make reset`, qui détruirait les autres bases pour rien.
 
 `init/10-databases.sh` boucle sur `sql/*/` : rien à modifier dans `docker-compose.yml` ni dans le
 `Makefile`. Le fichier SQL est joué **en tant que l'utilisateur de la base**, donc les tables lui
