@@ -16,8 +16,10 @@ make psql DB=fintrust
 |---|---|---|
 | [`careaccess`](sql/careaccess/) | 6 patients, 3 praticiens, 7 rendez-vous, 14 événements | 1.1 → 2.3, 3.4, 6.1 → 6.3 |
 | [`fintrust`](sql/fintrust/) | 3 clients, 4 comptes, 4 commerçants, 10 transactions | 2.1, 2.3, 3.1 → 3.3 |
+| [`shopflow`](sql/shopflow/) | 5 catégories, 7 clients, 8 produits, 8 commandes, 15 lignes | 3.1 → 3.3, 4.1 → 5.3 |
+| `velocity` | **vide, et c'est voulu** : le schéma est le livrable du projet | 3.4 |
 
-Les trois jeux de données du cours sont là.
+Les trois jeux de données du cours sont là, plus la base de travail vierge du projet 3.4.
 
 ## Se connecter
 
@@ -94,6 +96,8 @@ l'utilisateur de la base. Le cycle `drop` → `create` est donc sans perte.
 ```
   CareAccess chargé : 6 patients, 3 praticiens, 7 rendez-vous, 14 événements
   FinTrust chargé : 3 clients, 4 comptes, 4 commerçants, 10 transactions
+  ShopFlow chargé : 5 catégories, 7 clients, 8 produits, 8 commandes, 15 lignes
+  VeloCity prêt : base vide, 0 table — c'est normal.
 ```
 
 Si une ligne manque ou si les volumes sont faux, le chargement **échoue bruyamment** plutôt que de
@@ -148,6 +152,8 @@ minuscules, accents après le `z`.
 └── sql/
     ├── careaccess/careaccess.sql
     ├── fintrust/fintrust.sql
+    ├── shopflow/shopflow.sql
+    └── velocity/velocity.sql
 ```
 
 Chaque `.sql` est monté dans le conteneur (`./sql:/sql:ro`) et sert **deux fois** : au premier
